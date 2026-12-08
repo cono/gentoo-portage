@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<maintainer type="person">
+		<email>q@cono.org.ua</email>
+		<name>cono</name>
+	</maintainer>
+	<longdescription lang="en">
+		FBReader is an e-book reader for EPUB, FB2, MOBI and comic book
+		archives (CBZ, CBR, CB7), with network library (OPDS) catalogs
+		and Readium LCP protected books. Repackaged from
+		the upstream x86_64 AppImage; it bundles its own Qt 6 runtime.
+	</longdescription>
+	<use>
+		<flag name="speech">
+			Keep the Qt text-to-speech plugin, which reads books aloud
+			through <pkg>app-accessibility/speech-dispatcher</pkg>.
+		</flag>
+	</use>
+</pkgmetadata>
