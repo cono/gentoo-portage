@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<maintainer type="person">
+		<email>q@cono.org.ua</email>
+	</maintainer>
+	<longdescription>
+		grpcurl is a command-line tool that lets you interact with gRPC
+		servers. It is basically curl for gRPC servers. It can use server
+		reflection to discover the RPC schema, or work from proto source
+		files or compiled protoset files, and supports unary as well as
+		streaming RPCs with JSON or text-format messages.
+	</longdescription>
+	<upstream>
+		<remote-id type="github">fullstorydev/grpcurl</remote-id>
+	</upstream>
+</pkgmetadata>
