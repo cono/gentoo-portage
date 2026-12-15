@@ -89,7 +89,7 @@ LICENSE+=" Apache-2.0 BSD MIT"
 SLOT="0"
 KEYWORDS="~amd64 ~arm64"
 
-BDEPEND=">=dev-lang/go-1.25"
+BDEPEND=">=dev-lang/go-1.25.0"
 
 src_compile() {
 	ego build -o bin/${PN} -ldflags "-X main.version=v${PV}" ./cmd/${PN}
