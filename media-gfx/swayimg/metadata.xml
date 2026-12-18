@@ -15,7 +15,9 @@
 		<flag name="drm">Enable DRM (Direct Rendering Manager) console output</flag>
 		<flag name="exif">Read EXIF metadata via <pkg>media-gfx/exiv2</pkg></flag>
 		<flag name="exr">Enable EXR image format support via <pkg>media-libs/openexr</pkg></flag>
+		<flag name="ffmpeg">Preview video files as a storyboard of frames via <pkg>media-video/ffmpeg</pkg></flag>
 		<flag name="jpeg2k">Enable JPEG 2000 image format support via <pkg>media-libs/openjpeg</pkg></flag>
+		<flag name="krita">Enable Krita image format (.kra) support via <pkg>sys-libs/minizip-ng</pkg></flag>
 		<flag name="raw">Enable raw image format support via <pkg>media-libs/libraw</pkg></flag>
 		<flag name="sixel">Enable Sixel image format support via <pkg>media-libs/libsixel</pkg></flag>
 	</use>
