@@ -221,4 +221,19 @@ pkg_postinst() {
 	elog ""
 	elog "For D-Bus integration to work properly, you may need to restart"
 	elog "the D-Bus service or reboot the system."
+
+	# The services are D-Bus activated and long-lived: emerge replaces the
+	# binaries, but a running netcfg/log service stays the old version.
+	# Its D-Bus API can differ from the new client's (24 -> 27 changed the
+	# AddNetworks signature), so routes silently fail to apply.
+	if [[ -n ${REPLACING_VERSIONS} ]]; then
+		ewarn ""
+		ewarn "Running OpenVPN 3 services keep using the old version until they"
+		ewarn "restart, and a new client talking to an old service can connect"
+		ewarn "without installing any routes. Disconnect all sessions; the"
+		ewarn "services then exit on their own once idle (netcfg after 5,"
+		ewarn "log after 10 minutes). To stop them right away instead:"
+		ewarn "  kill \$(pgrep -f '^${EPREFIX}/usr/libexec/openvpn3-linux/openvpn3-service-')"
+		ewarn "as root. They start again, in the new version, on the next connect."
+	fi
 }
