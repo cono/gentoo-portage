@@ -3,7 +3,7 @@
 
 EAPI=8
 
-inherit desktop linux-info pax-utils unpacker xdg
+inherit desktop linux-info optfeature pax-utils unpacker xdg
 
 MY_PN="${PN%-bin}"
 MY_URI="https://downloads.claude.ai/claude-desktop/apt/stable/pool/main/c/${MY_PN}"
@@ -23,7 +23,7 @@ KEYWORDS="-* ~amd64 ~arm64"
 IUSE="suid"
 RESTRICT="bindist mirror strip"
 
-# Upstream only publishes a .deb; the app bundles its own Electron 42, so the
+# Upstream only publishes a .deb; the app bundles its own Electron 45, so the
 # dependencies below are what that bundled Chromium links or dlopen()s.
 RDEPEND="
 	app-accessibility/at-spi2-core:2
@@ -34,6 +34,7 @@ RDEPEND="
 	dev-libs/nss
 	media-libs/alsa-lib
 	media-libs/mesa
+	media-video/pipewire
 	net-print/cups
 	sys-apps/dbus
 	sys-apps/util-linux
@@ -81,6 +82,7 @@ src_install() {
 	fperms 0755 /opt/${MY_PN}/${MY_PN}
 	fperms 0755 /opt/${MY_PN}/chrome_crashpad_handler
 	fperms 0755 /opt/${MY_PN}/resources/chrome-native-host
+	fperms 0755 /opt/${MY_PN}/resources/claude-ssh-askpass
 	fperms 0755 /opt/${MY_PN}/resources/cowork-linux-helper
 	fperms $(usex suid 4755 0755) /opt/${MY_PN}/chrome-sandbox
 
@@ -92,6 +94,11 @@ src_install() {
 	# Keep upstream's filename: it matches the Wayland app_id / X11 WM_CLASS
 	# ("com.anthropic.Claude"), so compositors group windows under this entry.
 	domenu usr/share/applications/com.anthropic.Claude.desktop
+
+	# The desktop entry claims the .mcpb/.skill types this file defines;
+	# upstream's postinst copies it into place, so do the same here.
+	insinto /usr/share/mime/packages
+	doins usr/lib/${MY_PN}/resources/linux-mime/com.anthropic.Claude.xml
 
 	local size
 	for size in 16 32 48 128 256; do
@@ -129,4 +136,7 @@ pkg_postinst() {
 		elog "This package does NOT self-update and does not register Anthropic's"
 		elog "apt repository. Update it with your regular @world upgrades."
 	fi
+
+	optfeature "the Claude Code sandbox" "sys-apps/bubblewrap net-misc/socat"
+	optfeature "Claude Code sessions over SSH" virtual/openssh
 }
