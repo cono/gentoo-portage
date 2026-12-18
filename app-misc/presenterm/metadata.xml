@@ -2,8 +2,8 @@
 <!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
 <pkgmetadata>
 	<maintainer type="person">
-		<email>chutzpah@gentoo.org</email>
-		<name>Patrick McLean</name>
+		<email>q@cono.org.ua</email>
+		<name>cono</name>
 	</maintainer>
 	<use>
 		<flag name="pdf">Enable PDF export support via weasyprint (--export-pdf)</flag>
