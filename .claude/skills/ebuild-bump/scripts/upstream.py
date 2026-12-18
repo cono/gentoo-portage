@@ -1,0 +1,212 @@
+#!/usr/bin/env python3
+"""Compare a package of this overlay with its GitHub upstream.
+
+  upstream.py CAT/PN              newest local vs newest upstream release
+  upstream.py CAT/PN --all        same, for every package with a github remote-id
+  upstream.py CAT/PN --diff       what changed upstream between the newest local
+                                  version and the newest release (or --from/--to),
+                                  limited to what an ebuild cares about: build
+                                  system, dependency manifests, toolchain minimums,
+                                  installed assets, licenses, plus release notes.
+
+Reads <remote-id type="github"> from metadata.xml and uses `gh api`.
+"""
+
+import argparse
+import base64
+import json
+import re
+import subprocess
+import sys
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+# Files whose change usually means the ebuild must change too.
+RELEVANT = [
+    r"(^|/)go\.(mod|sum)$", r"(^|/)Cargo\.(toml|lock)$", r"(^|/)rust-toolchain(\.toml)?$",
+    r"(^|/)meson\.build$", r"(^|/)meson[._]options(\.txt)?$", r"(^|/)CMakeLists\.txt$",
+    r"\.cmake$", r"(^|/)configure\.(ac|in)$", r"(^|/)Makefile(\.am|\.in)?$",
+    r"(^|/)(pyproject\.toml|setup\.(py|cfg)|requirements.*\.txt)$",
+    r"(^|/)package(-lock)?\.json$", r"(^|/)(LICENSE|COPYING|NOTICE)[^/]*$",
+    r"\.desktop(\.in)?$", r"\.service(\.in)?$", r"(^|/)completions?/", r"\.(1|5|8)(\.md)?$",
+    r"(^|/)\.goreleaser\.ya?ml$", r"(^|/)\.github/workflows/release",
+]
+# Show the full patch for these (small, high signal).
+SHOW_PATCH = [r"(^|/)go\.mod$", r"(^|/)Cargo\.toml$", r"(^|/)meson\.build$",
+              r"(^|/)meson[._]options(\.txt)?$", r"(^|/)CMakeLists\.txt$",
+              r"(^|/)configure\.ac$", r"(^|/)pyproject\.toml$", r"(^|/)rust-toolchain",
+              r"(^|/)\.goreleaser\.ya?ml$", r"(^|/)(LICENSE|COPYING)[^/]*$"]
+
+
+def gh(path, **kw):
+    r = subprocess.run(["gh", "api", path], text=True, capture_output=True)
+    if r.returncode:
+        if kw.get("ok404") and "404" in r.stdout + r.stderr:
+            return None
+        sys.exit(f"gh api {path}: {r.stderr.strip() or r.stdout.strip()}")
+    return json.loads(r.stdout)
+
+
+def repo_root():
+    return Path(subprocess.run(["git", "rev-parse", "--show-toplevel"], text=True,
+                               capture_output=True, check=True).stdout.strip())
+
+
+def github_slug(pkgdir: Path):
+    md = pkgdir / "metadata.xml"
+    if not md.is_file():
+        return None
+    for r in ET.parse(md).getroot().findall("./upstream/remote-id"):
+        if r.get("type") == "github":
+            return r.text.strip()
+    return None
+
+
+def vkey(v):
+    """Rough Gentoo-ish version sort key (good enough to pick the newest)."""
+    v = re.sub(r"-r\d+$", "", v)
+    parts = re.split(r"[._-]", v)
+    key = []
+    for p in parts:
+        m = re.match(r"^(\d+)(.*)$", p)
+        if m:
+            key.append((1, int(m.group(1)), m.group(2)))
+        else:
+            rank = {"alpha": -4, "beta": -3, "pre": -2, "rc": -1, "p": 1}.get(
+                re.sub(r"\d+$", "", p), 0)
+            key.append((0, rank, p))
+    return key
+
+
+def local_versions(pkgdir: Path):
+    pn = pkgdir.name
+    vs = [e.stem[len(pn) + 1:] for e in pkgdir.glob(f"{pn}-*.ebuild")]
+    return sorted((v for v in vs if not re.match(r"^9999", v)), key=vkey)
+
+
+def latest_release(slug):
+    rel = gh(f"repos/{slug}/releases/latest", ok404=True)
+    if rel:
+        return rel["tag_name"], rel
+    tags = gh(f"repos/{slug}/tags?per_page=30") or []
+    tags = [t["name"] for t in tags if re.search(r"\d", t["name"])]
+    if not tags:
+        sys.exit(f"{slug}: no releases or tags")
+    tag = max(tags, key=lambda t: vkey(re.sub(r"^[^\d]*", "", t)))
+    return tag, None
+
+
+def tag_to_pv(tag):
+    return re.sub(r"^[^\d]*", "", tag)
+
+
+def pv_to_tag(slug, pv, like):
+    prefix = like[: len(like) - len(tag_to_pv(like))]
+    for t in dict.fromkeys([prefix + pv, f"v{pv}", pv]):
+        if gh(f"repos/{slug}/git/ref/tags/{t}", ok404=True):
+            return t
+    sys.exit(f"{slug}: cannot find a tag for version {pv}; pass --from TAG")
+
+
+def status(cpn, pkgdir, slug):
+    local = local_versions(pkgdir)
+    tag, _ = latest_release(slug)
+    up = tag_to_pv(tag)
+    newest = local[-1] if local else "-"
+    newest_pv = re.sub(r"-r\d+$", "", newest)
+    state = "UP-TO-DATE" if newest_pv == up else (
+        "NEWER-UPSTREAM" if not local or vkey(up) > vkey(newest_pv) else "LOCAL-AHEAD")
+    print(f"{cpn:32} local {', '.join(local) or '-':28} upstream {up:14} ({tag})  {state}")
+    return tag, local
+
+
+def diff(slug, from_tag, to_tag, max_patch, max_notes):
+    cmp = gh(f"repos/{slug}/compare/{from_tag}...{to_tag}")
+    files = cmp.get("files", [])
+    print(f"\n{slug}: {from_tag} -> {to_tag}: {cmp.get('total_commits')} commits, "
+          f"{len(files)} files changed" + (" (GitHub caps the list at 300)" if len(files) >= 300 else ""))
+    rel = [f for f in files if any(re.search(p, f["filename"]) for p in RELEVANT)]
+    print(f"\n== build-relevant files ({len(rel)})")
+    for f in rel:
+        print(f"  {f['status']:9} +{f['additions']:<5} -{f['deletions']:<5} {f['filename']}")
+    for f in rel:
+        if any(re.search(p, f["filename"]) for p in SHOW_PATCH) and f.get("patch"):
+            lines = f["patch"].splitlines()
+            print(f"\n== patch: {f['filename']}")
+            print("\n".join(lines[:max_patch]))
+            if len(lines) > max_patch:
+                print(f"... ({len(lines) - max_patch} more lines)")
+    # Toolchain minimum, read from the new tag's file directly (diff may miss it).
+    for path, rx, label in (("go.mod", r"^go (\S+)", "go directive"),
+                            ("Cargo.toml", r'^rust-version\s*=\s*"([^"]+)"', "rust-version")):
+        old = file_at(slug, path, from_tag)
+        new = file_at(slug, path, to_tag)
+        if new is None:
+            continue
+        o = re.search(rx, old or "", re.M)
+        n = re.search(rx, new, re.M)
+        print(f"\n== {label}: {o.group(1) if o else '-'} -> {n.group(1) if n else '-'}")
+    # Release notes of every release in (from, to], oldest first: options,
+    # dependencies and breaking changes often land in an intermediate release.
+    lo, hi = vkey(tag_to_pv(from_tag)), vkey(tag_to_pv(to_tag))
+    rels = [r for r in (gh(f"repos/{slug}/releases?per_page=100") or [])
+            if not r.get("draft") and lo < vkey(tag_to_pv(r["tag_name"])) <= hi]
+    for r in sorted(rels, key=lambda r: vkey(tag_to_pv(r["tag_name"]))):
+        body = (r.get("body") or "").strip().splitlines()
+        print(f"\n== release notes {r['tag_name']}" + (" (prerelease)" if r.get("prerelease") else "")
+              + (f" (first {max_notes} of {len(body)} lines)" if len(body) > max_notes else ""))
+        print("\n".join(body[:max_notes]) or "(empty)")
+
+
+def file_at(slug, path, ref):
+    r = gh(f"repos/{slug}/contents/{path}?ref={ref}", ok404=True)
+    if not r or "content" not in r:
+        return None
+    return base64.b64decode(r["content"]).decode(errors="replace")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("cpn", nargs="?", help="category/package")
+    ap.add_argument("--all", action="store_true", help="status of every package")
+    ap.add_argument("--diff", action="store_true")
+    ap.add_argument("--from", dest="from_tag", help="old upstream tag (default: newest local)")
+    ap.add_argument("--to", dest="to_tag", help="new upstream tag (default: latest release)")
+    ap.add_argument("--max-patch", type=int, default=80)
+    ap.add_argument("--max-notes", type=int, default=60, help="lines of each release's notes")
+    a = ap.parse_args()
+    root = repo_root()
+
+    if a.all:
+        for md in sorted(root.glob("*-*/*/metadata.xml")) + sorted(root.glob("virtual/*/metadata.xml")):
+            pkgdir = md.parent
+            slug = github_slug(pkgdir)
+            cpn = f"{pkgdir.parent.name}/{pkgdir.name}"
+            if slug:
+                try:
+                    status(cpn, pkgdir, slug)
+                except SystemExit as e:
+                    print(f"{cpn:32} {e}")
+            else:
+                print(f"{cpn:32} (no github remote-id; check upstream by hand)")
+        return
+    if not a.cpn:
+        ap.error("give CAT/PN or --all")
+    pkgdir = root / a.cpn
+    slug = github_slug(pkgdir)
+    if not slug:
+        sys.exit(f"{a.cpn}: no <remote-id type=\"github\"> in metadata.xml")
+    latest_tag, local = status(a.cpn, pkgdir, slug)
+    if a.diff:
+        to_tag = a.to_tag or latest_tag
+        if a.from_tag:
+            from_tag = a.from_tag
+        elif local:
+            from_tag = pv_to_tag(slug, re.sub(r"-r\d+$", "", local[-1]), to_tag)
+        else:
+            sys.exit("no local version to diff from; pass --from")
+        diff(slug, from_tag, to_tag, a.max_patch, a.max_notes)
+
+
+if __name__ == "__main__":
+    main()

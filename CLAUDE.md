@@ -59,6 +59,12 @@ The overlay contains the following packages:
 
 ## Development Workflow
 
+Project skills in `.claude/skills/` cover the full loop: `ebuild-new` (new
+packages, Go vendor tarballs, Rust CRATES), `ebuild-bump` (version bumps,
+upstream diff), `ebuild-test` (build, test, install and merge into a scratch
+ROOT without root, plus QA notices and pkgcheck). Use them; the notes below
+are background.
+
 ### Overlay Layout and Manifests (IMPORTANT)
 
 - This git working directory **is** a valid Portage overlay (it has `metadata/layout.conf` with `repo-name = cono`). It is owned by `cono`, so run `ebuild` commands **here**, not elsewhere.
