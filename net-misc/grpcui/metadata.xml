@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<maintainer type="person">
+		<email>q@cono.org.ua</email>
+	</maintainer>
+	<longdescription>
+		grpcui is a command-line tool that lets you interact with gRPC
+		servers via a browser. It is like Postman, but for gRPC APIs. It
+		starts a local web server serving an interactive form for every
+		RPC method, discovered through server reflection or from proto
+		source files or compiled protoset files.
+	</longdescription>
+	<upstream>
+		<remote-id type="github">fullstorydev/grpcui</remote-id>
+	</upstream>
+</pkgmetadata>
