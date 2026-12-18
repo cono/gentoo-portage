@@ -1,0 +1,30 @@
+From 6af3e0f362bf7122a494daebf385305e7c34099b Mon Sep 17 00:00:00 2001
+From: David Sommerseth <dazo@eurephia.org>
+Date: Mon, 4 May 2026 16:19:31 +0200
+Subject: [PATCH] client/dco: Fix non-DCO builds, inaccessible dco object
+
+The NetCfgProxy::DCO dco object is not declared when DCO is not enabled
+at build time, making the 'dco' object inaccessible.
+
+Signed-off-by: David Sommerseth <dazo@eurephia.org>
+---
+ src/client/core-client-netcfg.hpp | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/src/client/core-client-netcfg.hpp b/src/client/core-client-netcfg.hpp
+index e89d1590..3d65347d 100644
+--- a/src/client/core-client-netcfg.hpp
++++ b/src/client/core-client-netcfg.hpp
+@@ -69,10 +69,12 @@ class NetCfgTunBuilder : public T
+         // Explicitly call cleanup
+         try
+         {
++#ifdef ENABLE_OVPNDCO
+             if (dco)
+             {
+                 dco.reset();
+             }
++#endif
+             if (device)
+             {
+                 device->Destroy();
