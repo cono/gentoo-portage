@@ -348,7 +348,9 @@ def build(ebuild: Path, args, rep: Report, cpn: str, pf: str, pvr: str):
 
     if args.keep:
         env["FEATURES"] += " keepwork"
-    if not check_build_deps(find_repo_root(ebuild.parent), cpn.split("/")[0] + "/" + pf, env, rep):
+    if args.no_depcheck:
+        rep.note("dependency pre-check skipped (--no-depcheck)")
+    elif not check_build_deps(find_repo_root(ebuild.parent), cpn.split("/")[0] + "/" + pf, env, rep):
         rm_tree(work)  # nothing was built; keep no empty dir around
         rep.notes = [n for n in rep.notes if not n.startswith("build dir:")]
         return work, False
@@ -443,6 +445,9 @@ def main():
                     help="shell command to run with the merged ROOT on PATH; repeatable")
     ap.add_argument("--no-build", action="store_true", help="checks and pkgcheck only")
     ap.add_argument("--no-pkgcheck", action="store_true")
+    ap.add_argument("--no-depcheck", action="store_true",
+                    help="skip the installed-dependency pre-check (only when the build gets "
+                         "a dependency another way, e.g. MYMESONARGS pointing at a kept ROOT)")
     ap.add_argument("--keep", action="store_true",
                     help="keep the build dir, incl. work/ (FEATURES=keepwork)")
     ap.add_argument("--tmpdir", default=os.environ.get("TMPDIR", "/tmp"),

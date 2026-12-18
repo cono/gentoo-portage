@@ -88,6 +88,21 @@ succeed then; don't try to work around it. Either:
 If only `test`-conditional deps are missing, `--no-test` gets the build through;
 say in the report that tests did not run and why.
 
+**Coupled bumps** (the new version needs a new version of another overlay
+package that is not installed yet, e.g. openvpn3-linux pinning
+`=dev-libs/openvpn3-core-X*`): test the dependency first with `--keep`, then
+build the dependent package against its merged tree, pointing the build at it
+through the eclass's user variables (`MYMESONARGS`, `MYCMAKEARGS`,
+`EXTRA_ECONF`) and skipping the pre-check that would rightly refuse:
+
+```bash
+MYMESONARGS="-Dopenvpn3_core_path=$KEPT/root/usr/include" \
+  python3 -B .claude/skills/ebuild-test/scripts/test_ebuild.py CAT/PN/PN-VER.ebuild --no-depcheck
+```
+
+Say in the report that the dependency was supplied this way; the user installs
+both in one emerge.
+
 ## Testing on another machine
 
 The user runs this overlay on several Gentoo machines; ask which one when the
