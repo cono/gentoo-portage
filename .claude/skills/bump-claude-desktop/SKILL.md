@@ -25,8 +25,8 @@ the same check and exits for free when there's nothing to do, so there's no
 reason to run both.
 
 Useful when a bump needs follow-up work: `--version VER` targets a specific
-release, `--keep-build` leaves the build tree in `/var/tmp/portage` for
-inspection, `--keep N` changes how many ebuilds survive the prune (see
+release, `--keep-build` keeps the test build dir (the merged tree is in
+`<dir>/root`) for inspection, `--keep N` changes how many ebuilds survive the prune (see
 *Committing*).
 
 The script creates the new ebuild as a copy of the previous version, regenerates
@@ -35,9 +35,16 @@ the ebuild depends on: upstream's own `Depends`/`Recommends` on both arches, the
 `NEEDED` sonames of the bundled Electron binary, the executable set, the icon
 set, the `.desktop` entry, the app tree, the bundled Electron version, and the
 paths `src_install` reaches for (read out of the ebuild's own `fperms`/`domenu`/
-`dodoc` lines, so the checks follow the ebuild if it's ever reworked). Finally it
-runs `ebuild clean install`, inspects the resulting image, and prunes the ebuilds
-that have fallen out of the retention window.
+`dodoc` lines, so the checks follow the ebuild if it's ever reworked). Then it
+runs the overlay's generic test, `test_ebuild.py` from the **ebuild-test** skill
+(pkgcheck, then install and merge into a throwaway ROOT as your user, QA notices,
+file list vs the installed version), checks that the merged tree holds the
+binary, the `/usr/bin` symlink, the menu entry and the icons, and finally prunes
+the ebuilds that have fallen out of the retention window.
+
+A WARN from ebuild-test becomes a REVIEW verdict with its report under "what
+changed"; a FAIL becomes FAIL. Read the ebuild-test skill for what its findings
+mean and how to fix them.
 
 It ends with one of four verdicts.
 
@@ -68,7 +75,8 @@ proceed. Some examples of what turns up here and what it implies:
 If you end up editing the new ebuild, re-run the script afterwards. It keeps the
 existing ebuild, refreshes the Manifest (the EBUILD digest changes with any
 edit), shows your edit as a diff against the previous version, and re-tests the
-build.
+build. For a quick check of only the build while iterating, `test_ebuild.py`
+from the ebuild-test skill on its own is enough.
 
 **FAIL** — the bump doesn't work as-is. Report what blocked it and leave the
 tree alone for the user to decide on. The new ebuild and Manifest may already
@@ -125,11 +133,7 @@ sudo emaint sync -r cono && emerge -av claude-desktop-bin
 
 ## Guardrails
 
-Everything happens in this checkout, which is itself a valid overlay
-(`metadata/layout.conf` sets `repo-name = cono`), so `ebuild` runs as your normal
-user with no `sudo`. Never write to `/var/db/repos/cono` — it's root-owned and
-Portage syncs it from GitHub.
-
-Never hand-edit the `Manifest`. This overlay uses thick manifests, so it needs
-`EBUILD` and `MISC` digest lines alongside the `DIST` ones; `ebuild ... manifest`
-produces all of them correctly and the script already calls it.
+The overlay-wide rules apply (see the ebuild-bump and ebuild-test skills):
+work in this checkout as your normal user, never `sudo`, never write to
+`/var/db/repos/cono`, never hand-edit the thick `Manifest` (the script
+regenerates it with `ebuild ... manifest`).

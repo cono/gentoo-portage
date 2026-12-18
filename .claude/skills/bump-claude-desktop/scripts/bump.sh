@@ -36,7 +36,7 @@ usage: bump.sh [--check-only] [--version VER] [--keep-build] [--keep N]
 
   --check-only   report local vs upstream version only; no downloads, no writes
   --version VER  bump to VER instead of the newest upstream release
-  --keep-build   leave /var/tmp/portage build tree in place for inspection
+  --keep-build   keep the ebuild-test build dir (merged tree in <dir>/root)
   --keep N       retain N ebuilds instead of $KEEP; 0 prunes nothing
 EOF
 }
@@ -378,36 +378,56 @@ fi
 
 # ------------------------------------------------------------------- build ---
 
-if ! ( cd "$PKGDIR" && ebuild "$PN-$TARGET.ebuild" clean install ) >"$WORK/build.log" 2>&1; then
-	hard "ebuild install phase failed"
-	detail "build log (tail)" "$(tail -25 "$WORK/build.log")"
-	verdict FAIL
-fi
-
-IMAGE=$(sed -n 's,.*Install .* into \(/.*\)$,\1,p' "$WORK/build.log" | tail -1)
-if [[ -d $IMAGE ]]; then
-	img_missing=()
-	[[ -x $IMAGE/opt/$MY_PN/$MY_PN ]]                            || img_missing+=("opt/$MY_PN/$MY_PN")
-	[[ -L $IMAGE/usr/bin/$MY_PN ]]                               || img_missing+=("usr/bin/$MY_PN symlink")
-	compgen -G "$IMAGE/usr/share/applications/*.desktop" >/dev/null || img_missing+=(".desktop entry")
-	compgen -G "$IMAGE/usr/share/icons/hicolor/*/apps/*"  >/dev/null || img_missing+=("icons")
-	if ((${#img_missing[@]})); then
-		hard "installed image is missing: ${img_missing[*]}"
-	else
-		row "installed image" "ok (binary, symlink, menu entry, icons)"
+# The generic overlay test (ebuild-test skill): manifest, pkgcheck, then
+# ebuild clean install merge into a throwaway ROOT as this user, QA notices
+# with scratch-ROOT noise filtered, file list vs the installed version.
+# --keep so the merged ROOT survives for the package-specific checks below.
+TEST=$REPO/.claude/skills/ebuild-test/scripts/test_ebuild.py
+python3 -B "$TEST" --no-test --keep --max-files 0 "$NEW_EBUILD" >"$WORK/test.txt" 2>&1
+TV=$(sed -n 's/^VERDICT: //p' "$WORK/test.txt")
+BDIR=$(sed -n 's/^  - build dir: \([^ ]*\).*/\1/p' "$WORK/test.txt" | head -1)
+# The report minus the (long) merged file list.
+test_report() { awk '/^== merged files/{skip=1; next} /^== /{skip=0} !skip' "$WORK/test.txt"; }
+drop_build() {
+	[[ -n $BDIR && -d $BDIR ]] || return 0
+	if ((KEEP_BUILD)); then note "build dir kept: $BDIR (merged tree in $BDIR/root)"
+	else chmod -R u+w "$BDIR" 2>/dev/null; rm -rf "$BDIR"
 	fi
-fi
+}
 
-qa=$(grep -cE 'QA Notice' "$WORK/build.log")
-if ((qa)); then
-	row "build" "ok but $qa QA notice(s)"
-	review "the install phase emitted QA notices"
-	detail "QA notices" "$(grep -A2 'QA Notice' "$WORK/build.log" | head -20)"
+case $TV in
+	PASS) row "ebuild-test" "PASS (install, merge, pkgcheck, QA clean)" ;;
+	WARN)
+		row "ebuild-test" "WARN"
+		review "the generic ebuild test (ebuild-test skill) reported warnings"
+		detail "ebuild-test report" "$(test_report)"
+		;;
+	*)
+		row "ebuild-test" "${TV:-did not finish}"
+		hard "the generic ebuild test (ebuild-test skill) failed"
+		detail "ebuild-test report" "$(test_report | tail -40)"
+		drop_build
+		verdict FAIL
+		;;
+esac
+
+# Package-specific: the merged ROOT must hold what users launch.
+MERGED=$BDIR/root
+if [[ -d $MERGED ]]; then
+	img_missing=()
+	[[ -x $MERGED/opt/$MY_PN/$MY_PN ]]                            || img_missing+=("opt/$MY_PN/$MY_PN")
+	[[ -L $MERGED/usr/bin/$MY_PN ]]                               || img_missing+=("usr/bin/$MY_PN symlink")
+	compgen -G "$MERGED/usr/share/applications/*.desktop" >/dev/null || img_missing+=(".desktop entry")
+	compgen -G "$MERGED/usr/share/icons/hicolor/*/apps/*"  >/dev/null || img_missing+=("icons")
+	if ((${#img_missing[@]})); then
+		hard "merged tree is missing: ${img_missing[*]}"
+	else
+		row "merged tree" "ok (binary, symlink, menu entry, icons)"
+	fi
 else
-	row "build" "ok, no QA notices"
+	hard "ebuild-test kept no build dir to inspect"
 fi
-
-((KEEP_BUILD)) || ( cd "$PKGDIR" && ebuild "$PN-$TARGET.ebuild" clean ) >/dev/null 2>&1
+drop_build
 
 # ----------------------------------------------------------------- pruning ---
 

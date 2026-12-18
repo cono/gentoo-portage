@@ -118,7 +118,8 @@ def check_metadata(pkgdir: Path, rep: Report):
             rep.fail(f"metadata.xml maintainer email is {e!r}; this public overlay "
                      f"must use {MAINTAINER_EMAIL}")
     if root.find("./upstream/remote-id") is None:
-        rep.warn("metadata.xml has no <upstream><remote-id> (bump tooling reads it)")
+        rep.note("metadata.xml has no <upstream><remote-id>; fine when upstream is not on "
+                 "GitHub, otherwise add it (ebuild-bump's upstream.py reads it)")
 
 
 def check_manifest(pkgdir: Path, rep: Report):
@@ -348,6 +349,8 @@ def build(ebuild: Path, args, rep: Report, cpn: str, pf: str, pvr: str):
     if args.keep:
         env["FEATURES"] += " keepwork"
     if not check_build_deps(find_repo_root(ebuild.parent), cpn.split("/")[0] + "/" + pf, env, rep):
+        rm_tree(work)  # nothing was built; keep no empty dir around
+        rep.notes = [n for n in rep.notes if not n.startswith("build dir:")]
         return work, False
 
     phases = ["clean", "test", "install", "merge"]
