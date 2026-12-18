@@ -121,7 +121,7 @@ Only after the test script passes:
    `CAT/PN: new package, add VER` - body: what it is, anything non-obvious
    (vendor tarball, skipped test and why, untested arm64), and the
    `Co-Authored-By:` trailer.
-3. `git push` to `main`.
+3. `git push` to `master`.
 4. Tell the user it reaches emerge after `sudo emaint sync -r cono`.
 
 Never write to `/var/db/repos/cono` and never use `sudo` yourself.

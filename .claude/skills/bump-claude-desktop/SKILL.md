@@ -114,7 +114,7 @@ Dropping 1.20000.0 to stay at the four newest ebuilds; 1.24012.11,
 1.30096.1 and 1.37937.0 stay as fallbacks.
 ```
 
-Push to `main`; that's where this overlay's version bumps have always landed.
+Push to `master`, the overlay's only branch.
 
 Afterwards, remind the user the new version only becomes visible to `emerge`
 once they sync, since Portage reads the separate root-owned clone:

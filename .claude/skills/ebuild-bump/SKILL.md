@@ -68,7 +68,7 @@ keeps "working" on paper until a user's emerge fails.
    - `git add CAT/PN`; commit `CAT/PN: add NEW` with a body that says what
      changed in the ebuild and why (or "straight copy; upstream diff touched
      no build files"), plus the `Co-Authored-By:` trailer.
-   - `git push` to `main`; remind the user: `sudo emaint sync -r cono && emerge -av PN`.
+   - `git push` to `master`; remind the user: `sudo emaint sync -r cono && emerge -av PN`.
 
 ## Revision bumps (-rN)
 
