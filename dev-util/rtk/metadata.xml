@@ -13,6 +13,14 @@
 		grouping and deduplication to cut token usage while keeping the
 		information that matters. Intended for use with AI coding agents.
 	</longdescription>
+	<use>
+		<flag name="engine">
+			Link the BUSL-1.1 rtk-engine compression core: enables
+			<pkg>dev-util/rtk</pkg>'s pipeline command, PostToolUse output
+			compression and delegation tasks. Without it this is upstream's
+			Apache-2.0 "rtk-oss" edition.
+		</flag>
+	</use>
 	<upstream>
 		<remote-id type="github">rtk-ai/rtk</remote-id>
 	</upstream>
