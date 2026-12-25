@@ -66,7 +66,8 @@ def upstream_slug(pkgdir: Path) -> str:
 
 def tag_for(slug: str, pv: str, tag: str | None) -> str:
     for t in ([tag] if tag else [f"v{pv}", pv]):
-        r = subprocess.run(["gh", "api", f"repos/{slug}/git/ref/tags/{t}"],
+        r = subprocess.run(["git", "ls-remote", "--exit-code", f"https://github.com/{slug}",
+                            f"refs/tags/{t}"],
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if r.returncode == 0:
             return t
