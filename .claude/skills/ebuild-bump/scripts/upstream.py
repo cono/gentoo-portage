@@ -2,22 +2,28 @@
 """Compare a package of this overlay with its GitHub upstream.
 
   upstream.py CAT/PN              newest local vs newest upstream release
-  upstream.py CAT/PN --all        same, for every package with a github remote-id
+  upstream.py --all [--json]      same, for every package of the overlay
   upstream.py CAT/PN --diff       what changed upstream between the newest local
                                   version and the newest release (or --from/--to),
                                   limited to what an ebuild cares about: build
                                   system, dependency manifests, toolchain minimums,
                                   installed assets, licenses, plus release notes.
 
-Reads <remote-id type="github"> from metadata.xml and uses `gh api`.
+Reads <remote-id type="github"> from metadata.xml and uses `gh api`. Where the
+API is not usable (no gh, or a cloud session limited to its own repositories)
+it falls back to plain git: tags instead of releases, and changelog files
+instead of release notes. Packages that are not on GitHub are in SOURCES.
 """
 
 import argparse
 import base64
 import json
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
+import urllib.request
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -36,6 +42,84 @@ SHOW_PATCH = [r"(^|/)go\.mod$", r"(^|/)Cargo\.toml$", r"(^|/)meson\.build$",
               r"(^|/)meson[._]options(\.txt)?$", r"(^|/)CMakeLists\.txt$",
               r"(^|/)configure\.ac$", r"(^|/)pyproject\.toml$", r"(^|/)rust-toolchain",
               r"(^|/)\.goreleaser\.ya?ml$", r"(^|/)(LICENSE|COPYING)[^/]*$"]
+
+
+CHANGELOG = r"^(CHANGELOG|CHANGES|NEWS|RELEASE_NOTES|Changes)[^/]*$"
+
+
+class Unavailable(Exception):
+    """An upstream could not be asked."""
+
+
+def fetch(url):
+    try:
+        with urllib.request.urlopen(url, timeout=60) as r:
+            return r.read().decode(errors="replace")
+    except OSError as e:
+        raise Unavailable(f"{url}: {e}")
+
+
+def claude_desktop():
+    """Newest version published for both arches, as bump.sh picks it."""
+    base = "https://downloads.claude.ai/claude-desktop/apt/stable/dists/stable/main"
+    both = set.intersection(*(
+        set(re.findall(r"^Version: (\S+)", fetch(f"{base}/binary-{a}/Packages"), re.M))
+        for a in ("amd64", "arm64")))
+    return max(both, key=vkey) if both else None
+
+
+def google_cloud_cli():
+    return json.loads(fetch("https://dl.google.com/dl/cloudsdk/channels/rapid/"
+                            "components-2.json")).get("version")
+
+
+def fbreader():
+    found = re.findall(r"FBReader_Book_Reader-x86_64-([\d.]+)\.AppImage",
+                       fetch("https://fbreader.org/linux/packages"))
+    return max(found, key=vkey) if found else None
+
+
+# Packages without a github remote-id: how to ask for the newest version.
+SOURCES = {
+    "app-admin/google-cloud-cli": google_cloud_cli,
+    "app-misc/claude-desktop-bin": claude_desktop,
+    "app-text/fbreader-bin": fbreader,
+}
+
+
+def git(*args, cwd=None):
+    r = subprocess.run(["git", *args], text=True, capture_output=True, cwd=cwd)
+    if r.returncode:
+        raise Unavailable(f"git {' '.join(args)}: {r.stderr.strip()}")
+    return r.stdout
+
+
+def git_tags(slug):
+    out = git("ls-remote", "--tags", "--refs", f"https://github.com/{slug}")
+    return [l.split("refs/tags/", 1)[1] for l in out.splitlines()]
+
+
+def newest_tag(slug, local):
+    """Newest non-prerelease tag, spelled like the tag of a local version."""
+    final = [t for t in git_tags(slug) if re.fullmatch(r"\D*\d+(\.\d+)*", t)]
+    pvs = {re.sub(r"-r\d+$", "", v) for v in local}
+    prefixes = {t[:len(t) - len(tag_to_pv(t))] for t in final if tag_to_pv(t) in pvs}
+    if prefixes:
+        final = [t for t in final if t[:len(t) - len(tag_to_pv(t))] in prefixes]
+    if not final:
+        raise Unavailable(f"{slug}: no release tags")
+    return max(final, key=lambda t: vkey(tag_to_pv(t)))
+
+
+_api = {}
+
+
+def api_works(slug):
+    """Can `gh api` read this repository?"""
+    if slug not in _api:
+        _api[slug] = bool(shutil.which("gh")) and subprocess.run(
+            ["gh", "api", f"repos/{slug}"], capture_output=True).returncode == 0
+    return _api[slug]
 
 
 def gh(path, **kw):
@@ -102,6 +186,12 @@ def tag_to_pv(tag):
 
 def pv_to_tag(slug, pv, like):
     prefix = like[: len(like) - len(tag_to_pv(like))]
+    if not api_works(slug):
+        tags = git_tags(slug)
+        for t in (prefix + pv, f"v{pv}", pv):
+            if t in tags:
+                return t
+        sys.exit(f"{slug}: cannot find a tag for version {pv}; pass --from TAG")
     for t in dict.fromkeys([prefix + pv, f"v{pv}", pv]):
         if gh(f"repos/{slug}/git/ref/tags/{t}", ok404=True):
             return t
@@ -109,18 +199,78 @@ def pv_to_tag(slug, pv, like):
 
 
 def status(cpn, pkgdir, slug):
+    """What is out, compared with what the overlay has."""
     local = local_versions(pkgdir)
-    tag, _ = latest_release(slug)
-    up = tag_to_pv(tag)
-    newest = local[-1] if local else "-"
-    newest_pv = re.sub(r"-r\d+$", "", newest)
-    state = "UP-TO-DATE" if newest_pv == up else (
-        "NEWER-UPSTREAM" if not local or vkey(up) > vkey(newest_pv) else "LOCAL-AHEAD")
-    print(f"{cpn:32} local {', '.join(local) or '-':28} upstream {up:14} ({tag})  {state}")
-    return tag, local
+    row = {"package": cpn, "local": local, "upstream": None, "tag": None,
+           "state": "UNKNOWN", "error": None}
+    try:
+        if slug:
+            row["tag"] = latest_release(slug)[0] if api_works(slug) else newest_tag(slug, local)
+            row["upstream"] = tag_to_pv(row["tag"])
+        elif cpn in SOURCES:
+            row["upstream"] = SOURCES[cpn]()
+        else:
+            raise Unavailable("no github remote-id and no entry in SOURCES")
+        if not row["upstream"]:
+            raise Unavailable("upstream's page no longer names a version")
+    except (Unavailable, ValueError) as e:
+        row["error"] = str(e)
+        return row
+    newest = re.sub(r"-r\d+$", "", local[-1]) if local else None
+    up = row["upstream"]
+    row["state"] = "UP-TO-DATE" if newest == up else (
+        "NEWER-UPSTREAM" if not local or vkey(up) > vkey(newest) else "LOCAL-AHEAD")
+    return row
+
+
+def show(row):
+    print(f"{row['package']:32} local {', '.join(row['local']) or '-':28} "
+          f"upstream {row['upstream'] or '-':14} {row['state']}"
+          + (f"  ({row['error']})" if row["error"] else ""))
+
+
+def git_diff(slug, from_tag, to_tag, max_patch, max_notes):
+    """diff() without the GitHub API."""
+    with tempfile.TemporaryDirectory() as d:
+        git("init", "-q", "--bare", d)
+        git("fetch", "-q", "--depth", "1", f"https://github.com/{slug}",
+            f"refs/tags/{from_tag}:refs/tags/old", f"refs/tags/{to_tag}:refs/tags/new", cwd=d)
+        names = [l.split("\t") for l in
+                 git("diff", "--no-renames", "--name-status", "old", "new", cwd=d).splitlines()]
+        print(f"\n{slug}: {from_tag} -> {to_tag}: {len(names)} files changed")
+        rel = [(st, f) for st, f in names if any(re.search(p, f) for p in RELEVANT)]
+        print(f"\n== build-relevant files ({len(rel)})")
+        for st, f in rel:
+            print(f"  {st} {f}")
+        logs = [f for _, f in names if re.search(CHANGELOG, f)]
+        for f in [f for _, f in rel if any(re.search(p, f) for p in SHOW_PATCH)] + logs:
+            lines = git("diff", "--no-renames", "old", "new", "--", f, cwd=d).splitlines()[4:]
+            limit = max_notes if f in logs else max_patch
+            print(f"\n== patch: {f}")
+            print("\n".join(lines[:limit]))
+            if len(lines) > limit:
+                print(f"... ({len(lines) - limit} more lines)")
+        for path, rx, label in TOOLCHAIN:
+            vals = []
+            for ref in ("old", "new"):
+                try:
+                    m = re.search(rx, git("show", f"{ref}:{path}", cwd=d), re.M)
+                except Unavailable:
+                    m = None
+                vals.append(m.group(1) if m else "-")
+            if vals != ["-", "-"]:
+                print(f"\n== {label}: {vals[0]} -> {vals[1]}")
+    print(f"\n== release notes: not readable here; see https://github.com/{slug}/releases")
+
+
+# Toolchain minimums: file, pattern, label.
+TOOLCHAIN = (("go.mod", r"^go (\S+)", "go directive"),
+             ("Cargo.toml", r'^rust-version\s*=\s*"([^"]+)"', "rust-version"))
 
 
 def diff(slug, from_tag, to_tag, max_patch, max_notes):
+    if not api_works(slug):
+        return git_diff(slug, from_tag, to_tag, max_patch, max_notes)
     cmp = gh(f"repos/{slug}/compare/{from_tag}...{to_tag}")
     files = cmp.get("files", [])
     print(f"\n{slug}: {from_tag} -> {to_tag}: {cmp.get('total_commits')} commits, "
@@ -137,8 +287,7 @@ def diff(slug, from_tag, to_tag, max_patch, max_notes):
             if len(lines) > max_patch:
                 print(f"... ({len(lines) - max_patch} more lines)")
     # Toolchain minimum, read from the new tag's file directly (diff may miss it).
-    for path, rx, label in (("go.mod", r"^go (\S+)", "go directive"),
-                            ("Cargo.toml", r'^rust-version\s*=\s*"([^"]+)"', "rust-version")):
+    for path, rx, label in TOOLCHAIN:
         old = file_at(slug, path, from_tag)
         new = file_at(slug, path, to_tag)
         if new is None:
@@ -169,6 +318,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("cpn", nargs="?", help="category/package")
     ap.add_argument("--all", action="store_true", help="status of every package")
+    ap.add_argument("--json", action="store_true", help="with --all: print JSON")
     ap.add_argument("--diff", action="store_true")
     ap.add_argument("--from", dest="from_tag", help="old upstream tag (default: newest local)")
     ap.add_argument("--to", dest="to_tag", help="new upstream tag (default: latest release)")
@@ -178,25 +328,25 @@ def main():
     root = repo_root()
 
     if a.all:
-        for md in sorted(root.glob("*-*/*/metadata.xml")) + sorted(root.glob("virtual/*/metadata.xml")):
-            pkgdir = md.parent
-            slug = github_slug(pkgdir)
-            cpn = f"{pkgdir.parent.name}/{pkgdir.name}"
-            if slug:
-                try:
-                    status(cpn, pkgdir, slug)
-                except SystemExit as e:
-                    print(f"{cpn:32} {e}")
-            else:
-                print(f"{cpn:32} (no github remote-id; check upstream by hand)")
+        rows = []
+        for eb in sorted({e.parent for e in root.glob("*/*/*.ebuild")}):
+            rows.append(status(f"{eb.parent.name}/{eb.name}", eb, github_slug(eb)))
+            if not a.json:
+                show(rows[-1])
+        if a.json:
+            print(json.dumps(rows, indent=1))
         return
     if not a.cpn:
         ap.error("give CAT/PN or --all")
     pkgdir = root / a.cpn
     slug = github_slug(pkgdir)
-    if not slug:
-        sys.exit(f"{a.cpn}: no <remote-id type=\"github\"> in metadata.xml")
-    latest_tag, local = status(a.cpn, pkgdir, slug)
+    row = status(a.cpn, pkgdir, slug)
+    show(row)
+    latest_tag, local = row["tag"], row["local"]
+    if a.diff and not slug:
+        sys.exit(f"{a.cpn}: no <remote-id type=\"github\"> in metadata.xml, nothing to diff")
+    if a.diff and not (a.to_tag or latest_tag):
+        sys.exit("upstream's newest tag is unknown; pass --to TAG")
     if a.diff:
         to_tag = a.to_tag or latest_tag
         if a.from_tag:
