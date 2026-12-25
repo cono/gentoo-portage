@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<maintainer type="person">
+		<email>q@cono.org.ua</email>
+		<name>cono</name>
+	</maintainer>
+	<longdescription lang="en">
+		SEGGER J-Link Software and Documentation Pack: J-Link Commander, the
+		J-Link GDB Server, J-Flash, the RTT and SWO viewers and the J-Link
+		shared library, for programming and debugging microcontrollers with
+		J-Link debug probes.
+	</longdescription>
+</pkgmetadata>
