@@ -16,6 +16,12 @@ keeps "working" on paper until a user's emerge fails.
    `python3 -B .claude/skills/ebuild-bump/scripts/upstream.py CAT/PN`
    (`--all` for every package; packages without a github remote-id need a
    manual look at their homepage).
+   `SKIPPED` means a newer version exists but the ebuild has
+   `RESTRICT="fetch"`: ask the user to accept upstream's terms and download the
+   file (`pkg_nofetch` in the ebuild says from where), check that it is not an
+   HTML page, copy it into `DISTDIR` under the name in `SRC_URI`, then go on.
+   Never accept the terms for them. With no `--diff` for such packages, compare
+   the old and new archive instead (file list, `NEEDED` sonames).
 2. **What changed upstream** between the newest local version and the target:
    `python3 -B .claude/skills/ebuild-bump/scripts/upstream.py CAT/PN --diff`
    (`--to TAG` for a specific release). It lists build-relevant files that

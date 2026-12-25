@@ -26,7 +26,12 @@ that pull request in your report as still waiting for a merge.
 |---|---|
 | `NEWER-UPSTREAM` | bump, unless held (below) |
 | `UP-TO-DATE`, `LOCAL-AHEAD` | nothing |
+| `SKIPPED` | do not bump, no sub-agent: report the package, the new version, `reason` and the ebuild's `HOMEPAGE`, so the user can download the file and ask for the bump |
 | `UNKNOWN` | the check itself failed: report the package and `error`, never treat it as up to date |
+
+`SKIPPED` comes from `RESTRICT="fetch"` in the newest ebuild: upstream wants a
+person to accept its terms before the download. Never submit such a form, look
+for the file on another site, or remove the restriction to get the bump through.
 
 Held or grouped:
 - `dev-libs/openvpn3-core` is only useful in the version that
@@ -34,7 +39,8 @@ Held or grouped:
   sub-agent, to the version the new openvpn3-linux needs. If only the core is
   newer, hold it and say so.
 
-If nothing is to be bumped, report that and stop. No branch, no pull request.
+If nothing is to be bumped, report that (with any `SKIPPED` and `UNKNOWN`
+packages) and stop. No branch, no pull request.
 
 ## 2. Prepare the test box
 
@@ -96,7 +102,8 @@ files: `git checkout HEAD -- CAT/PN && git clean -fd CAT/PN`.
 
 Push the branch and open the pull request, titled `Weekly version update
 YYYY-MM-DD`, against `master`. The body has a table (package, old, new, verdict,
-what to know), then the packages that were held, failed or could not be checked.
+what to know), then the packages that were skipped, held, failed or could not be
+checked.
 Ask for a **rebase merge**, which keeps one commit per package.
 
 - **Go vendor tarball**: its asset must be on the `distfiles` release before the
@@ -107,5 +114,6 @@ Ask for a **rebase merge**, which keeps one commit per package.
   and `ebuild ... manifest` must leave the Manifest unchanged).
 - Never merge it yourself.
 
-Finish with a short report: what is in the pull request, what needs a decision,
+Finish with a short report: what is in the pull request, what was skipped and
+waits for a manual download, what needs a decision,
 and the command for after the merge: `sudo emaint sync -r cono && emerge -auDN @world`.

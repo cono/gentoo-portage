@@ -13,6 +13,10 @@ Reads <remote-id type="github"> from metadata.xml and uses `gh api`. Where the
 API is not usable (no gh, or a cloud session limited to its own repositories)
 it falls back to plain git: tags instead of releases, and changelog files
 instead of release notes. Packages that are not on GitHub are in SOURCES.
+
+States: UP-TO-DATE, LOCAL-AHEAD, NEWER-UPSTREAM (bump it), SKIPPED (newer
+upstream, but the ebuild has RESTRICT="fetch": a person must download the file
+first), UNKNOWN (the check failed).
 """
 
 import argparse
@@ -79,11 +83,20 @@ def fbreader():
     return max(found, key=vkey) if found else None
 
 
+def jlink():
+    """Newest entry of the version menu of the J-Link software pack."""
+    menu = re.search(r'<select[^>]*id="dl_version".*?</select>',
+                     fetch("https://www.segger.com/downloads/jlink/"), re.S)
+    found = re.findall(r">V(\d+\.\d+[a-z]?)</option>", menu.group(0)) if menu else []
+    return max(found, key=vkey) if found else None
+
+
 # Packages without a github remote-id: how to ask for the newest version.
 SOURCES = {
     "app-admin/google-cloud-cli": google_cloud_cli,
     "app-misc/claude-desktop-bin": claude_desktop,
     "app-text/fbreader-bin": fbreader,
+    "dev-embedded/jlink-bin": jlink,
 }
 
 
@@ -168,6 +181,13 @@ def local_versions(pkgdir: Path):
     return sorted((v for v in vs if not re.match(r"^9999", v)), key=vkey)
 
 
+def fetch_restricted(pkgdir: Path, version):
+    """Does this ebuild need its distfile downloaded by hand?"""
+    text = (pkgdir / f"{pkgdir.name}-{version}.ebuild").read_text()
+    return any("fetch" in value.split() for _, value in
+               re.findall(r"""^\s*RESTRICT\+?=(["'])(.*?)\1""", text, re.M | re.S))
+
+
 def latest_release(slug):
     rel = gh(f"repos/{slug}/releases/latest", ok404=True)
     if rel:
@@ -202,7 +222,7 @@ def status(cpn, pkgdir, slug):
     """What is out, compared with what the overlay has."""
     local = local_versions(pkgdir)
     row = {"package": cpn, "local": local, "upstream": None, "tag": None,
-           "state": "UNKNOWN", "error": None}
+           "state": "UNKNOWN", "error": None, "reason": None}
     try:
         if slug:
             row["tag"] = latest_release(slug)[0] if api_works(slug) else newest_tag(slug, local)
@@ -220,13 +240,16 @@ def status(cpn, pkgdir, slug):
     up = row["upstream"]
     row["state"] = "UP-TO-DATE" if newest == up else (
         "NEWER-UPSTREAM" if not local or vkey(up) > vkey(newest) else "LOCAL-AHEAD")
+    if row["state"] == "NEWER-UPSTREAM" and local and fetch_restricted(pkgdir, local[-1]):
+        row["state"] = "SKIPPED"
+        row["reason"] = 'RESTRICT="fetch": the new distfile must be downloaded by hand'
     return row
 
 
 def show(row):
     print(f"{row['package']:32} local {', '.join(row['local']) or '-':28} "
           f"upstream {row['upstream'] or '-':14} {row['state']}"
-          + (f"  ({row['error']})" if row["error"] else ""))
+          + (f"  ({row['error'] or row['reason']})" if row["error"] or row["reason"] else ""))
 
 
 def git_diff(slug, from_tag, to_tag, max_patch, max_notes):
