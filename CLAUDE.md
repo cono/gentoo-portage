@@ -72,6 +72,13 @@ are background.
 - **Do NOT touch `/var/db/repos/cono` (or anything under `/var/db`).** That is a separate, root-owned clone that Portage syncs from GitHub via `emaint sync -r cono`. Writing there requires `sudo` (which prompts for a password in non-interactive shells and will fail). The correct flow is: edit + `ebuild manifest` + commit + push **here**, then the user syncs and tests against `/var/db/repos/cono`.
 - This overlay uses **thick manifests** (unlike the gentoo tree's thin manifests): the `Manifest` must contain `EBUILD` and `MISC` (metadata.xml) digest lines in addition to `DIST`. `ebuild ... manifest` generates all of these correctly — always use it rather than hand-editing the Manifest.
 
+### Version Retention
+
+Every package keeps its **four newest** versions; a bump removes older ones with
+`.claude/skills/ebuild-bump/scripts/prune_old.py`. Live ebuilds (`9999`, no
+keywords) are not counted and never removed. Versions that another ebuild here
+depends on, and openvpn3-core 3.11.1, stay regardless of age.
+
 ### Testing Packages
 ```bash
 # Test individual packages

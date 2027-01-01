@@ -52,8 +52,7 @@ keeps "working" on paper until a user's emerge fails.
    stable on purpose (tagged releases need no accept_keywords entry). If a new
    dependency is only `~arch` in ::gentoo, put it under a USE flag and tell the
    user rather than silently dropping the stable keyword.
-   Keep the old ebuild (the overlay keeps the previous version as a fallback),
-   unless the user says otherwise; drop versions older than that only when asked.
+   Leave the older ebuilds alone here; step 7 removes those past the limit.
 4. **Regenerate dependencies** that are pinned per version:
    - Rust (`CRATES=`): pycargoebuild in-place mode (`-C -i PN-NEW.ebuild`) on
      the new release's unpacked source; the exact command (it needs `-M -d -l`
@@ -69,11 +68,19 @@ keeps "working" on paper until a user's emerge fails.
    plus `--use` runs for flags you touched. The report diffs the merged file
    list against the version installed on this machine: explain every file
    that disappeared.
-7. **Publish**, only on PASS (or WARN with every item explained):
+7. **Prune**, only on PASS (or WARN with every item explained):
+   `python3 -B .claude/skills/ebuild-bump/scripts/prune_old.py CAT/PN`
+   The overlay keeps the **four newest** versions of every package. Live ebuilds
+   (`9999`, no keywords) are a breed of their own: not counted, never deleted.
+   The script also spares versions that are installed, that another ebuild here
+   depends on, or that are in its `ALWAYS_KEEP`. Don't delete by hand. If it
+   deleted something, also remove `files/` entries and metadata.xml `<use>` flags
+   that no remaining ebuild uses, then run `ebuild ... manifest` again.
+8. **Publish**, under the same condition:
    - Go vendor tarball: `go_vendor.py ... --upload` **before** pushing.
    - `git add CAT/PN`; commit `CAT/PN: add NEW` with a body that says what
      changed in the ebuild and why (or "straight copy; upstream diff touched
-     no build files"), plus the `Co-Authored-By:` trailer.
+     no build files") and which old versions were removed, plus the `Co-Authored-By:` trailer.
    - `git push` to `master`; remind the user: `sudo emaint sync -r cono && emerge -av PN`.
 
 ## Revision bumps (-rN)
