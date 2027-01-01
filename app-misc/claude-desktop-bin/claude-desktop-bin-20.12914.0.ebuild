@@ -23,7 +23,7 @@ KEYWORDS="-* ~amd64 ~arm64"
 IUSE="suid"
 RESTRICT="bindist mirror strip"
 
-# Upstream only publishes a .deb; the app bundles its own Electron 44, so the
+# Upstream only publishes a .deb; the app bundles its own Electron 45, so the
 # dependencies below are what that bundled Chromium links or dlopen()s.
 RDEPEND="
 	app-accessibility/at-spi2-core:2
